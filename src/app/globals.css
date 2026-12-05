@@ -143,3 +143,337 @@ input[type="number"] {
   color: var(--accent);
   transform: translateX(4px);
 }
+
+/* Discover full-page larger cards */
+.discover-full .inspiration-grid {
+  gap: 22px;
+}
+.discover-full .inspiration-image {
+  height: clamp(270px, 38vh, 390px);
+  border-radius: 14px;
+}
+.discover-full .inspiration-tag {
+  margin-top: 14px;
+  font-size: 10px;
+}
+.discover-full .inspiration-card h3 {
+  font-size: 21px;
+  margin-top: 4px;
+}
+.discover-full .inspiration-card p {
+  font-size: 12px;
+  margin-top: 4px;
+}
+.discover-card-summary {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--muted);
+  margin-top: 8px;
+}
+@media (max-width: 700px) {
+  .discover-full .inspiration-image {
+    height: 220px;
+  }
+}
+
+/* Sidebar Trip Countdown */
+.countdown-note {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.countdown-kicker {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  color: #6b8365;
+}
+.countdown-digits {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  margin: 4px 0;
+}
+.countdown-digits > span {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 7px 4px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.countdown-digits strong {
+  font-family: var(--font-outfit), sans-serif;
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 1.1;
+  color: var(--ink);
+}
+.countdown-digits small {
+  font-size: 8px;
+  text-transform: uppercase;
+  letter-spacing: 0.8px;
+  color: var(--muted);
+}
+.countdown-live-pill {
+  display: inline-block;
+  align-self: flex-start;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+.countdown-dest {
+  font-size: 17px !important;
+  line-height: 1.25 !important;
+  margin-top: 2px;
+}
+.countdown-note p {
+  margin: 0 0 8px !important;
+}
+
+/* Interactive Travel Map */
+.travel-map-section {
+  margin-top: 34px;
+}
+.travel-map-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.map-toggle {
+  display: inline-flex;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 3px;
+  gap: 3px;
+}
+.map-toggle button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.map-toggle button.active {
+  background: var(--accent);
+  color: #fff;
+}
+.travel-map-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.map-legend {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.map-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.map-legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+.travel-map-frame {
+  position: relative;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(145, 167, 134, 0.12) 0%, rgba(190, 86, 53, 0.05) 100%);
+  overflow: hidden;
+  min-height: 320px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.travel-map-frame.bangladesh {
+  min-height: 360px;
+}
+.travel-map-svg {
+  width: 100%;
+  height: 360px;
+  display: block;
+  user-select: none;
+}
+.map-grid-line {
+  stroke: var(--line);
+  stroke-width: 0.7;
+  stroke-dasharray: 4 4;
+  opacity: 0.7;
+}
+.map-land {
+  fill: var(--surface);
+  stroke: var(--line);
+  stroke-width: 1.2;
+  transition: fill 0.2s ease;
+}
+.map-land-bd {
+  fill: var(--sage);
+  stroke: #72856c;
+  stroke-width: 1.6;
+}
+.map-ref-city circle {
+  fill: #6b8365;
+  opacity: 0.7;
+}
+.map-ref-city text {
+  font-size: 10px;
+  fill: var(--muted);
+  font-weight: 500;
+  pointer-events: none;
+}
+.map-pin {
+  cursor: pointer;
+}
+.map-pin-pulse {
+  opacity: 0.25;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mapPulse 2.2s ease-out infinite;
+}
+@keyframes mapPulse {
+  0% { transform: scale(0.7); opacity: 0.45; }
+  70% { transform: scale(1.7); opacity: 0; }
+  100% { transform: scale(1.7); opacity: 0; }
+}
+.map-zoom-controls {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 4px;
+}
+.map-pin-popup {
+  position: absolute;
+  left: 14px;
+  right: 14px;
+  bottom: 14px;
+  z-index: 6;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
+}
+.map-popup-thumb {
+  width: 56px;
+  height: 48px;
+  border-radius: 8px;
+  background-size: cover;
+  background-position: center;
+  flex-shrink: 0;
+}
+.map-popup-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.map-popup-badge {
+  font-size: 9px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+}
+.map-popup-body strong {
+  font-size: 14px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.map-popup-body small {
+  font-size: 11px;
+  color: var(--muted);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.map-popup-cta {
+  padding: 8px 12px !important;
+  min-height: 34px !important;
+  font-size: 11px !important;
+}
+.map-empty-overlay {
+  position: absolute;
+  bottom: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 14px;
+  font-size: 11px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.map-pin-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.map-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 11px;
+  color: var(--ink);
+}
+.map-chip.active,
+.map-chip:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.map-chip i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+@media (max-width: 700px) {
+  .travel-map-svg {
+    height: 250px;
+  }
+  .map-pin-popup {
+    flex-wrap: wrap;
+  }
+}

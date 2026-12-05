@@ -6,6 +6,7 @@ export type Booking = {
   from: string; to: string; start: string; end: string; startTimezone: string; endTimezone: string;
   address: string; status: 'confirmed' | 'pending' | 'cancelled';
   cost: number; currency: string; paidBy: string; recordExpense: boolean;
+  bookedFor?: number;
   notes: string; url: string; attachments: TicketFile[];
   ownerId?: string;
 };

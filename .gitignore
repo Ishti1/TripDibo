@@ -22,6 +22,7 @@
 
 # misc
 .local/
+/data/
 .DS_Store
 *.pem
 

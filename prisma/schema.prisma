@@ -76,7 +76,7 @@ model Trip {
   members     Int      @default(1)
   image       String
   description String?
-  currency    String?  @default("USD")
+  currency    String?  @default("BDT")
   budget      Float?
   favorite    Boolean  @default(false)
   collaborators String[] @default([])
@@ -191,4 +191,26 @@ model AssistantMessage {
   appliedItinerary Boolean?
   appliedBudget    Boolean?
   appliedPacking   Boolean?
+}
+
+model PublishedTrip {
+  id           String   @id @default(cuid())
+  sourceTripId String?
+  authorId     String
+  authorName   String
+  title        String
+  destination  String
+  days         Int      @default(1)
+  members      Int      @default(1)
+  currency     String   @default("BDT")
+  image        String
+  summary      String   @default("")
+  itinerary    Json
+  costs        Json
+  essentials   Json
+  publishedAt  DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([destination])
+  @@index([authorId, sourceTripId])
 }

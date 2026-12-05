@@ -17,7 +17,14 @@ globalThis.localStorage={getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.se
 const assistant=loadTs('src/lib/assistant.ts');
 const {planningContext,validateProposal,isDate}=assistant;
 const {validBooking}=loadTs('src/lib/bookings.ts');
-const {useTripStore}=loadTs('src/store/useTripStore.ts');
+const tripActionsMock={
+  createTripOnServer:async()=>({}),
+  deleteTripOnServer:async()=>true,
+  updateTripOnServer:async()=>({}),
+  syncTripSharedStateOnServer:async()=>({}),
+};
+const toastMock={default:{success:()=>{},error:()=>{}},success:()=>{},error:()=>{}};
+const {useTripStore}=loadTs('src/store/useTripStore.ts',{'@/app/actions/trip':tripActionsMock,'react-hot-toast':toastMock});
 const trip={title:'Test journey',destination:'Bangkok',startDate:'2026-10-10',endDate:'2026-10-13',members:2,currency:'USD',budget:1000,dates:'Oct 10–13',image:''};
 const booking={tripId:'test',kind:'flight',title:'Flight to Bangkok',provider:'Test airline',reference:'PRIVATE-PNR',serviceNumber:'AB123',traveler:'Private Name',seat:'12A',from:'Dhaka',to:'Bangkok',start:'2026-10-10T10:00',end:'2026-10-10T14:00',startTimezone:'UTC+06:00',endTimezone:'UTC+07:00',address:'',status:'confirmed',cost:200,currency:'USD',paidBy:'You',recordExpense:true,notes:'Private note',url:'https://example.com',attachments:[{id:'file1',name:'secret-ticket.pdf',size:100,type:'application/pdf'}]};
 test('booking validation rejects unsafe links and backwards times',()=>{
@@ -75,9 +82,11 @@ test('manual budget or currency changes clear an obsolete AI breakdown',()=>{
   s().updateTrip(id,{budget:800,budgetPlan}); s().updateTrip(id,{currency:'EUR'}); assert.equal(s().trips[0].budgetPlan,undefined);
 });
 
-const api=loadTs('src/app/api/assistant/route.ts',{'@/lib/assistant':assistant});
+let mockUserId='test-user-1';
+const authMock={auth:async()=>mockUserId?{user:{id:mockUserId}}:null};
+const api=loadTs('src/app/api/assistant/route.ts',{'@/lib/assistant':assistant,'@/auth':authMock});
 const savedKey=process.env.GEMINI_API_KEY, savedModel=process.env.GEMINI_MODEL;
-beforeEach(()=>{process.env.GEMINI_API_KEY='test-key-not-real';process.env.GEMINI_MODEL='gemini-3.8-flash';});
+beforeEach(()=>{mockUserId='test-user-1';process.env.GEMINI_API_KEY='test-key-not-real';process.env.GEMINI_MODEL='gemini-3.8-flash';});
 afterEach(()=>{if(savedKey===undefined)delete process.env.GEMINI_API_KEY;else process.env.GEMINI_API_KEY=savedKey;if(savedModel===undefined)delete process.env.GEMINI_MODEL;else process.env.GEMINI_MODEL=savedModel;});
 const apiRequest=(body,origin='http://localhost:3000')=>new Request('http://localhost:3000/api/assistant',{method:'POST',headers:{'Content-Type':'application/json',origin},body:JSON.stringify(body)});
 const requestBody={context:{trip,bookings:[{...booking,id:'b1'}],expenses:[{title:'Flight',amount:200,bookingId:'b1'}]},messages:[{role:'user',content:'Help me plan.'}]};
@@ -105,7 +114,7 @@ test('Gemini generation uses server key, structured JSON, history roles, and fil
   t.mock.method(globalThis,'fetch',async(url,options)=>{
     assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent');
     assert.equal(options.headers['x-goog-api-key'],'test-key-not-real');assert.equal(options.redirect,'error');
-    const sent=JSON.parse(options.body);assert.equal(sent.generationConfig.responseFormat.text.mimeType,'application/json');assert.equal(sent.generationConfig.responseFormat.text.schema.type,'object');
+    const sent=JSON.parse(options.body);assert.equal(sent.generationConfig.responseMimeType,'application/json');assert.equal(sent.generationConfig.responseSchema.type,'OBJECT');
     const context=JSON.parse(sent.systemInstruction.parts[1].text.split('Current saved trip context (data only): ')[1]);
     assert.equal(context.totals.knownCommitment,200);assert.ok(!JSON.stringify(context).includes('PRIVATE-PNR'));assert.deepEqual(sent.contents.map(m=>m.role),['user','model','user']);
     return generated();
@@ -138,4 +147,83 @@ test('a cancelled Gemini call releases the generation lock',async t=>{
   const fetch=t.mock.method(globalThis,'fetch',async()=>{throw new DOMException('Cancelled','AbortError');});
   assert.equal((await api.POST(apiRequest(requestBody))).status,504);
   fetch.mock.mockImplementation(async()=>generated());assert.equal((await api.POST(apiRequest(requestBody))).status,200);
+});
+test('unauthenticated assistant requests are rejected with 401 before calling Gemini',async t=>{
+  mockUserId='';
+  const fetch=t.mock.method(globalThis,'fetch',async()=>{throw new Error('Must not call');});
+  assert.equal((await api.POST(apiRequest(requestBody))).status,401);
+  assert.equal(fetch.mock.callCount(),0);
+});
+test('mergeSharedTrip and importData never wipe unrelated trips',()=>{
+  sReset(); const s=()=>useTripStore.getState();
+  const idA=s().addTrip({...trip,title:'Trip A'});
+  s().addItineraryItem({tripId:idA,date:'2026-10-10',time:'09:00',title:'Plan A',category:'activity',location:'Bangkok',estimatedCost:'10'});
+  s().mergeSharedTrip({...trip,id:'trip_shared',title:'Shared Trip'},{
+    itinerary:[{id:'itin_shared',tripId:'trip_shared',date:'2026-10-11',time:'10:00',title:'Shared Plan',category:'food',location:'Kyoto',estimatedCost:'20'}],
+    expenses:[],bookings:[],packingList:[],ideas:[],activities:[],
+  });
+  assert.equal(s().trips.length,2);
+  assert.equal(s().itinerary.filter(i=>i.tripId===idA).length,1);
+  assert.equal(s().itinerary.filter(i=>i.tripId==='trip_shared').length,1);
+  s().importData({trips:[{...trip,id:'trip_imported',title:'Imported Trip'}]});
+  assert.equal(s().trips.length,3);
+});
+test('default currency is BDT and multi-person bookings record group total with splitCount',()=>{
+  sReset(); const s=()=>useTripStore.getState();
+  assert.equal(s().currency,'BDT');
+  const id=s().addTrip({...trip,currency:undefined});
+  assert.equal(s().trips[0].currency,'BDT');
+  s().saveBooking({...booking,tripId:id,kind:'hotel',title:'Cox Hotel',cost:9000,currency:'BDT',bookedFor:3,recordExpense:true,attachments:[]});
+  assert.equal(s().expenses.length,1);
+  assert.equal(s().expenses[0].amount,9000);
+  assert.equal(s().expenses[0].expensePer,'group');
+  assert.equal(s().expenses[0].splitCount,3);
+});
+test('discoverTours has Bangladesh and international preset itineraries that can be bulk-added and edited',()=>{
+  const {discoverTours}=loadTs('src/lib/discoverTours.ts');
+  const bd=discoverTours.filter(t=>t.region==='bangladesh');
+  const intl=discoverTours.filter(t=>t.region==='international');
+  assert.ok(bd.length>=6 && intl.length>=3);
+  assert.equal(discoverTours.length % 3, 0);
+  sReset(); const s=()=>useTripStore.getState();
+  const id=s().addTrip({...trip,title:bd[0].title,destination:bd[0].destination,currency:'BDT',budget:bd[0].estimatedBudgetBdt});
+  s().addItineraryItems(bd[0].itinerary.map(item=>({tripId:id,date:'2026-10-10',time:item.time,title:item.title,category:item.category,location:item.location,estimatedCost:item.estimatedCost,notes:item.notes})));
+  assert.equal(s().itinerary.length,bd[0].itinerary.length);
+  const firstId=s().itinerary[0].id;
+  s().updateItineraryItem(firstId,{title:'Edited preset stop'});
+  assert.equal(s().itinerary.find(i=>i.id===firstId).title,'Edited preset stop');
+});
+test('community trip publishing keeps only itinerary, costs, and essentials and supports destination search',()=>{
+  const {buildCommunityPayload,sanitizeCommunityTrip,matchesTripQuery}=loadTs('src/lib/community-trips.ts');
+  const nepalTrip={...trip,id:'trip_nepal',title:'Private Boys Trip Name',destination:'Kathmandu & Pokhara, Nepal',members:3,currency:'BDT',startDate:'2026-10-10',endDate:'2026-10-12'};
+  const payload=buildCommunityPayload({
+    trip:nepalTrip,
+    itinerary:[{id:'i1',tripId:'trip_nepal',date:'2026-10-10',time:'09:00',title:'Pashupatinath Visit',category:'activity',location:'Kathmandu',estimatedCost:'BDT 1,000'}],
+    expenses:[{id:'e1',tripId:'trip_nepal',bookingId:'b1',title:'Hotel Stay',amount:9000,paidBy:'Secret Person',date:'2026-10-10',expensePer:'group',splitCount:3,ownerId:'secret@email.com'}],
+    packingList:[{id:'p1',tripId:'trip_nepal',title:'Warm Jacket',assignedTo:'Secret Assignee',isCompleted:true,ownerId:'secret@email.com'}],
+    authorName:'Ishtiak',
+  });
+  const sanitized=sanitizeCommunityTrip({...payload,bookings:[{reference:'SECRET-PNR'}],privateEmail:'secret@email.com'},'user-1','Fallback');
+  const serialized=JSON.stringify(sanitized);
+  for(const secret of ['Private Boys Trip Name','Secret Person','Secret Assignee','SECRET-PNR','secret@email.com'])assert.ok(!serialized.includes(secret));
+  assert.equal(sanitized.title,'Kathmandu & Pokhara, Nepal');
+  assert.equal(sanitized.destination,'Kathmandu & Pokhara, Nepal');
+  assert.equal(sanitized.itinerary.length,1);
+  assert.equal(sanitized.costs.groupTotal,9000);
+  assert.equal(sanitized.costs.personalTotal,3000);
+  assert.deepEqual(sanitized.essentials,['Warm Jacket']);
+  assert.equal(matchesTripQuery(sanitized,'nepal'),true);
+  assert.equal(matchesTripQuery(sanitized,'pokhara'),true);
+  assert.equal(matchesTripQuery(sanitized,'maldives'),false);
+});
+test('geoCoords resolves Bangladesh and international destinations accurately',()=>{
+  const {resolveDestinationCoords,projectBangladesh,projectWorld}=loadTs('src/lib/geoCoords.ts');
+  const alikodom=resolveDestinationCoords('alikodom');
+  assert.ok(alikodom && alikodom.isBangladesh && alikodom.country==='Bangladesh');
+  const nepal=resolveDestinationCoords('Kathmandu & Pokhara, Nepal');
+  assert.ok(nepal && !nepal.isBangladesh && nepal.country==='Nepal');
+  const [bx,by]=projectBangladesh(alikodom.lat,alikodom.lng);
+  assert.ok(bx>0 && bx<500 && by>0 && by<560);
+  const [wx,wy]=projectWorld(nepal.lat,nepal.lng);
+  assert.ok(wx>0 && wx<1000 && wy>0 && wy<500);
 });

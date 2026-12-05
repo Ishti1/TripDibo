@@ -7,7 +7,7 @@ const list = (v: unknown, max = 60): unknown[] => Array.isArray(v) ? v.slice(0,m
 export const isDate = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().slice(0,10) === v;
 export function planningContext(input: unknown) {
   const data = object(input), trip = object(data.trip);
-  const currency = /^[A-Z]{3}$/.test(text(trip.currency)) ? text(trip.currency) : 'USD';
+  const currency = /^[A-Z]{3}$/.test(text(trip.currency)) ? text(trip.currency) : 'BDT';
   const bookings = list(data.bookings).map(value => {
     const b=object(value);
     return { id:text(b.id), kind:text(b.kind), title:text(b.title), provider:text(b.provider), from:text(b.from), to:text(b.to), start:text(b.start,30), end:text(b.end,30), startTimezone:text(b.startTimezone,50), endTimezone:text(b.endTimezone,50), address:text(b.address,300), cost:amount(b.cost), currency:text(b.currency,3), status:text(b.status), recordExpense:b.recordExpense === true };

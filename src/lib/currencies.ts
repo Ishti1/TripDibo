@@ -1,4 +1,5 @@
 export const currencies = [
+  { code: 'BDT', country: 'BD' },
   { code: 'USD', country: 'US' },
   { code: 'EUR', country: 'EU' },
   { code: 'GBP', country: 'GB' },
@@ -8,7 +9,6 @@ export const currencies = [
   { code: 'CHF', country: 'CH' },
   { code: 'CNY', country: 'CN' },
   { code: 'INR', country: 'IN' },
-  { code: 'BDT', country: 'BD' },
   { code: 'NPR', country: 'NP' },
   { code: 'MXN', country: 'MX' },
   { code: 'KRW', country: 'KR' },

@@ -27,6 +27,7 @@ export type Expense = {
   category?: string;
   date: string;
   expensePer?: 'group' | 'person';
+  splitCount?: number;
   ownerId?: string;
 };
 
@@ -74,6 +75,15 @@ export type Trip = {
   favorite?: boolean;
 };
 
+export type TripSharedState = {
+  bookings?: Booking[];
+  itinerary?: ItineraryItem[];
+  expenses?: Expense[];
+  packingList?: PackingItem[];
+  ideas?: IdeaItem[];
+  activities?: ActivityLog[];
+};
+
 type TripStore = {
   bookings: Booking[];
   assistantMessages: AssistantMessage[];
@@ -85,6 +95,7 @@ type TripStore = {
   currency: string;
   setCurrency: (currency: string) => void;
   importData: (data: Partial<Pick<TripStore, 'trips' | 'itinerary' | 'expenses' | 'packingList' | 'ideas' | 'activities' | 'currency' | 'bookings' | 'assistantMessages'>>) => void;
+  mergeSharedTrip: (trip: Trip, sharedState?: TripSharedState | null) => void;
   trips: Trip[];
   setCloudTrips: (trips: Trip[]) => void;
   itinerary: ItineraryItem[];
@@ -101,6 +112,7 @@ type TripStore = {
   
   // Itinerary management
   addItineraryItem: (item: Omit<ItineraryItem, 'id'>) => void;
+  addItineraryItems: (items: Omit<ItineraryItem, 'id'>[]) => void;
   updateItineraryItem: (id: string, updates: Partial<Omit<ItineraryItem, 'id' | 'tripId'>>) => void;
   deleteItineraryItem: (id: string) => void;
   
@@ -110,6 +122,7 @@ type TripStore = {
   
   // Packing management
   addPackingItem: (item: Omit<PackingItem, 'id' | 'isCompleted'>) => void;
+  addPackingItems: (items: Omit<PackingItem, 'id' | 'isCompleted'>[]) => void;
   togglePackingItem: (id: string) => void;
   deletePackingItem: (id: string) => void;
   
@@ -123,10 +136,15 @@ type TripStore = {
 };
 
 // Helper to push all local arrays for a specific trip up to the cloud sharedState
+const syncTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
 function syncCloudState(tripId: string) {
-  setTimeout(() => {
+  const existingTimer = syncTimers.get(tripId);
+  if (existingTimer) clearTimeout(existingTimer);
+  const timer = setTimeout(() => {
+    syncTimers.delete(tripId);
     const state = useTripStore.getState();
-    const sharedData = {
+    const sharedData: TripSharedState = {
       bookings: state.bookings.filter(b => b.tripId === tripId),
       itinerary: state.itinerary.filter(i => i.tripId === tripId),
       expenses: state.expenses.filter(e => e.tripId === tripId),
@@ -135,7 +153,15 @@ function syncCloudState(tripId: string) {
       activities: state.activities.filter(a => a.tripId === tripId),
     };
     syncTripSharedStateOnServer(tripId, sharedData).catch(err => console.error("Failed to sync shared state:", err));
-  }, 500); // debounce slightly
+  }, 500);
+  syncTimers.set(tripId, timer);
+}
+
+function mergeById<T extends { id: string }>(existing: T[], incoming?: T[]): T[] {
+  if (!incoming) return existing;
+  const map = new Map(existing.map(item => [item.id, item]));
+  for (const item of incoming) map.set(item.id, item);
+  return Array.from(map.values());
 }
 
 export const useTripStore = create<TripStore>()(
@@ -149,7 +175,7 @@ export const useTripStore = create<TripStore>()(
       packingList: [],
       ideas: [],
       activities: [],
-      currency: 'USD', // default currency
+      currency: 'BDT', // default currency
 
       setCloudTrips: (cloudTrips) => set({ trips: cloudTrips }),
 
@@ -247,39 +273,86 @@ export const useTripStore = create<TripStore>()(
           packingList: [],
           ideas: [],
           activities: [],
-          currency: 'USD',
+          currency: 'BDT',
         }),
 
       setCurrency: (c) => set(() => ({ currency: c })),
 
       importData: (data) => {
-        // Merge incoming data with existing store, preferring incoming values
+        // Safely merge incoming records by id without wiping unrelated trips
         set((state) => ({
           ...state,
-          // Ensure arrays are concatenated safely
-          trips: data.trips ? [...data.trips] : state.trips,
-          bookings: data.bookings ? [...data.bookings] : state.bookings,
-          assistantMessages: data.assistantMessages ? [...data.assistantMessages] : state.assistantMessages,
-          itinerary: data.itinerary ? [...data.itinerary] : state.itinerary,
-          expenses: data.expenses ? [...data.expenses] : state.expenses,
-          packingList: data.packingList ? [...data.packingList] : state.packingList,
-          ideas: data.ideas ? [...data.ideas] : state.ideas,
-          activities: data.activities ? [...data.activities] : state.activities,
+          trips: mergeById(state.trips, data.trips),
+          bookings: mergeById(state.bookings, data.bookings),
+          assistantMessages: mergeById(state.assistantMessages, data.assistantMessages),
+          itinerary: mergeById(state.itinerary, data.itinerary),
+          expenses: mergeById(state.expenses, data.expenses),
+          packingList: mergeById(state.packingList, data.packingList),
+          ideas: mergeById(state.ideas, data.ideas),
+          activities: mergeById(state.activities, data.activities),
           currency: data.currency ?? state.currency,
         }));
       },
 
+      mergeSharedTrip: (trip, sharedState) => {
+        set((state) => {
+          const tripExists = state.trips.some((t) => t.id === trip.id);
+          const nextTrips = tripExists
+            ? state.trips.map((t) => (t.id === trip.id ? { ...t, ...trip } : t))
+            : [trip, ...state.trips];
+
+          if (!sharedState) {
+            return { trips: nextTrips };
+          }
+
+          return {
+            trips: nextTrips,
+            bookings: sharedState.bookings
+              ? [...state.bookings.filter((b) => b.tripId !== trip.id), ...sharedState.bookings]
+              : state.bookings,
+            itinerary: sharedState.itinerary
+              ? [...state.itinerary.filter((i) => i.tripId !== trip.id), ...sharedState.itinerary]
+              : state.itinerary,
+            expenses: sharedState.expenses
+              ? [...state.expenses.filter((e) => e.tripId !== trip.id), ...sharedState.expenses]
+              : state.expenses,
+            packingList: sharedState.packingList
+              ? [...state.packingList.filter((p) => p.tripId !== trip.id), ...sharedState.packingList]
+              : state.packingList,
+            ideas: sharedState.ideas
+              ? [...state.ideas.filter((i) => i.tripId !== trip.id), ...sharedState.ideas]
+              : state.ideas,
+            activities: sharedState.activities
+              ? [...state.activities.filter((a) => a.tripId !== trip.id), ...sharedState.activities]
+              : state.activities,
+          };
+        });
+      },
+
       saveBooking: (data) => {
         const id = data.id || 'booking_' + crypto.randomUUID();
-        const booking: Booking = { ...data, id };
+        const bookedFor = Math.max(1, Math.floor(data.bookedFor || 1));
+        const booking: Booking = { ...data, id, bookedFor };
         set(state => {
           const existingExpense = state.expenses.find(e => e.bookingId === id);
           const otherExpenses = state.expenses.filter(e => e.bookingId !== id);
-          const linkedExpense: Expense = { id: existingExpense?.id || 'exp_' + crypto.randomUUID(), bookingId: id, tripId: data.tripId, title: data.title, amount: data.cost, paidBy: data.paidBy || 'You', category: data.kind, date: data.start.slice(0,10), expensePer: 'person' };
+          const linkedExpense: Expense = {
+            id: existingExpense?.id || 'exp_' + crypto.randomUUID(),
+            bookingId: id,
+            tripId: data.tripId,
+            title: data.title,
+            amount: data.cost,
+            paidBy: data.paidBy || 'You',
+            category: data.kind,
+            date: data.start.slice(0, 10),
+            expensePer: 'group',
+            splitCount: bookedFor,
+            ownerId: data.ownerId || 'common',
+          };
           const newActivity: ActivityLog = { id: 'act_' + crypto.randomUUID(), tripId: data.tripId, user: 'You', action: data.id ? 'updated a booking:' : 'added a booking:', target: data.title, time: 'Just now' };
           return {
             bookings: state.bookings.some(b => b.id === id) ? state.bookings.map(b => b.id === id ? booking : b) : [...state.bookings, booking],
-            expenses: data.recordExpense && data.cost > 0 ? [linkedExpense,...otherExpenses] : otherExpenses,
+            expenses: data.recordExpense && data.cost > 0 ? [linkedExpense, ...otherExpenses] : otherExpenses,
             activities: [newActivity, ...state.activities.slice(0, 19)],
           };
         });
@@ -326,6 +399,29 @@ export const useTripStore = create<TripStore>()(
         }));
         toast.success(`Added ${itemData.title} to itinerary`);
         syncCloudState(itemData.tripId);
+      },
+
+      addItineraryItems: (items) => {
+        if (!items.length) return;
+        const newItems: ItineraryItem[] = items.map((itemData, idx) => ({
+          ...itemData,
+          id: 'itin_' + Date.now().toString(36) + idx.toString(36) + Math.random().toString(36).substring(2, 6),
+        }));
+        const tripId = items[0].tripId;
+        const newActivity: ActivityLog = {
+          id: 'act_' + crypto.randomUUID(),
+          tripId,
+          user: 'You',
+          action: 'added preset itinerary',
+          target: `${newItems.length} plans`,
+          time: 'Just now',
+        };
+        set((state) => ({
+          itinerary: [...state.itinerary, ...newItems],
+          activities: [newActivity, ...state.activities.slice(0, 19)],
+        }));
+        toast.success(`Added ${newItems.length} preset plans — edit anytime!`);
+        syncCloudState(tripId);
       },
 
       updateItineraryItem: (id, updates) => {
@@ -387,6 +483,19 @@ export const useTripStore = create<TripStore>()(
           packingList: [...state.packingList, newItem],
         }));
         syncCloudState(itemData.tripId);
+      },
+
+      addPackingItems: (items) => {
+        if (!items.length) return;
+        const newItems: PackingItem[] = items.map((itemData, idx) => ({
+          ...itemData,
+          id: 'pack_' + Date.now().toString(36) + idx.toString(36) + Math.random().toString(36).substring(2, 6),
+          isCompleted: false,
+        }));
+        set((state) => ({
+          packingList: [...state.packingList, ...newItems],
+        }));
+        syncCloudState(items[0].tripId);
       },
 
       togglePackingItem: (id) => {

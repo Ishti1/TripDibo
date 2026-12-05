@@ -20,6 +20,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    // Temporary development bypass: skip DB registration
+    if (process.env.NODE_ENV !== "production") {
+      return NextResponse.json(
+        { message: "Account created successfully.", userId: `dev_${email.trim().toLowerCase()}` },
+        { status: 201 }
+      );
+    }
+
     // Check if user already exists
     const existingUser = await prisma.user.findUnique({
       where: { email: email.toLowerCase() },

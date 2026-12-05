@@ -28,7 +28,7 @@ export default function AssistantPanel({ trip }: { trip: Trip }) {
       const data=await response.json();
       if(!response.ok) throw new Error(data.error||'The assistant could not respond.');
       const proposal=data.proposal as AssistantProposal;
-      store.addAssistantMessage({tripId:trip.id,role:'assistant',content:proposal.answer,proposal,currency:trip.currency||'USD'});
+      store.addAssistantMessage({tripId:trip.id,role:'assistant',content:proposal.answer,proposal,currency:trip.currency||'BDT'});
     }catch(e){setError(e instanceof Error && e.name==='AbortError'?'Request stopped. Your saved plans have not changed.':e instanceof Error?e.message:'Could not reach the assistant.');setInput(value);}
     finally{setBusy(false);controller.current=null;}
   }
@@ -51,7 +51,7 @@ export default function AssistantPanel({ trip }: { trip: Trip }) {
 function Proposal({message,trip}:{message:AssistantMessage;trip:Trip}) {
   const store=useTripStore();const proposal=message.proposal!;
   const [feedback,setFeedback]=useState('');
-  const sameCurrency=message.currency===(trip.currency||'USD');
+  const sameCurrency=message.currency===(trip.currency||'BDT');
   function applyBudget() {
     const budget=proposal.budget;
     if(!budget || !sameCurrency)return;

@@ -1,7 +1,8 @@
 "use server";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/auth";
-import { Trip } from "@/store/useTripStore";
+import type { Trip, TripSharedState } from "@/store/useTripStore";
 
 // Get user session securely on the server
 async function getUserId() {
@@ -10,8 +11,13 @@ async function getUserId() {
   return session.user.id;
 }
 
+function isDevBypassUser(userId: string) {
+  return process.env.NODE_ENV !== "production" && userId.startsWith("dev_");
+}
+
 export async function getUserTrips() {
   const userId = await getUserId();
+  if (isDevBypassUser(userId)) return null;
   const trips = await prisma.trip.findMany({
     where: {
       OR: [
@@ -26,6 +32,7 @@ export async function getUserTrips() {
 
 export async function createTripOnServer(tripData: Omit<Trip, "id"> & { id?: string }) {
   const userId = await getUserId();
+  if (isDevBypassUser(userId)) return null;
   const trip = await prisma.trip.create({
     data: {
       id: tripData.id,
@@ -40,6 +47,9 @@ export async function createTripOnServer(tripData: Omit<Trip, "id"> & { id?: str
       description: tripData.description,
       currency: tripData.currency,
       budget: tripData.budget,
+      budgetPlan: tripData.budgetPlan
+        ? (tripData.budgetPlan as unknown as Prisma.InputJsonValue)
+        : Prisma.JsonNull,
       favorite: tripData.favorite || false,
     },
   });
@@ -48,10 +58,20 @@ export async function createTripOnServer(tripData: Omit<Trip, "id"> & { id?: str
 
 export async function updateTripOnServer(id: string, updates: Partial<Trip>) {
   const userId = await getUserId();
+  if (isDevBypassUser(userId)) return null;
   
   // Verify ownership or collaboration
   const existing = await prisma.trip.findUnique({ where: { id } });
-  if (!existing || (existing.userId !== userId && !existing.collaborators.includes(userId))) throw new Error("Unauthorized");
+  if (!existing || (existing.userId !== userId && !existing.collaborators.includes(userId))) {
+    throw new Error("Unauthorized");
+  }
+
+  const budgetPlanUpdate =
+    "budgetPlan" in updates
+      ? updates.budgetPlan
+        ? (updates.budgetPlan as unknown as Prisma.InputJsonValue)
+        : Prisma.JsonNull
+      : undefined;
 
   const trip = await prisma.trip.update({
     where: { id },
@@ -66,6 +86,7 @@ export async function updateTripOnServer(id: string, updates: Partial<Trip>) {
       description: updates.description,
       currency: updates.currency,
       budget: updates.budget,
+      ...(budgetPlanUpdate !== undefined ? { budgetPlan: budgetPlanUpdate } : {}),
       favorite: updates.favorite,
     },
   });
@@ -74,6 +95,7 @@ export async function updateTripOnServer(id: string, updates: Partial<Trip>) {
 
 export async function deleteTripOnServer(id: string) {
   const userId = await getUserId();
+  if (isDevBypassUser(userId)) return true;
   const existing = await prisma.trip.findUnique({ where: { id } });
   if (!existing || existing.userId !== userId) throw new Error("Unauthorized");
   
@@ -82,37 +104,52 @@ export async function deleteTripOnServer(id: string) {
 }
 
 export async function getSharedTrip(id: string) {
-  const session = await auth();
-  const userId = session?.user?.id;
+  const userId = await getUserId();
+  if (isDevBypassUser(userId)) return null;
+
+  const trip = await prisma.trip.findUnique({ where: { id } });
+  if (!trip) throw new Error("Trip not found");
+
+  if (trip.userId !== userId && !trip.collaborators.includes(userId)) {
+    throw new Error("Forbidden");
+  }
+
+  return trip;
+}
+
+export async function joinSharedTrip(id: string) {
+  const userId = await getUserId();
+  if (isDevBypassUser(userId)) return null;
 
   let trip = await prisma.trip.findUnique({ where: { id } });
   if (!trip) throw new Error("Trip not found");
 
-  if (userId && trip.userId !== userId && !trip.collaborators.includes(userId)) {
+  if (trip.userId !== userId && !trip.collaborators.includes(userId)) {
     trip = await prisma.trip.update({
       where: { id },
       data: {
         collaborators: {
-          push: userId
-        }
-      }
+          push: userId,
+        },
+      },
     });
   }
 
   return trip;
 }
 
-export async function syncTripSharedStateOnServer(id: string, sharedState: any) {
-  const session = await auth();
-  const userId = session?.user?.id;
-  if (!userId) throw new Error("Unauthorized"); // Must be logged in to edit
+export async function syncTripSharedStateOnServer(id: string, sharedState: TripSharedState) {
+  const userId = await getUserId();
+  if (isDevBypassUser(userId)) return null;
   
   const existing = await prisma.trip.findUnique({ where: { id } });
-  if (!existing || (existing.userId !== userId && !existing.collaborators.includes(userId))) throw new Error("Unauthorized");
+  if (!existing || (existing.userId !== userId && !existing.collaborators.includes(userId))) {
+    throw new Error("Unauthorized");
+  }
 
   const trip = await prisma.trip.update({
     where: { id },
-    data: { sharedState },
+    data: { sharedState: sharedState as unknown as Prisma.InputJsonValue },
   });
   return trip;
 }

@@ -1,11 +1,27 @@
 import { NextResponse } from 'next/server';
+import { auth } from '@/auth';
 import { assistantInstructions, object, planningContext, proposalSchema, validateProposal } from '@/lib/assistant';
 
 export const runtime = 'nodejs';
 export const maxDuration = 180;
 const headers = { 'Cache-Control': 'no-store' };
 const apiBase = 'https://generativelanguage.googleapis.com/v1beta/models/';
-let running = false;
+const activeUsers = new Set<string>();
+const rateWindowMs = 60_000;
+const rateLimitMax = 15;
+const requestLog = new Map<string, number[]>();
+
+function isRateLimited(userId: string) {
+  const now = Date.now();
+  const timestamps = (requestLog.get(userId) || []).filter(ts => now - ts < rateWindowMs);
+  if (timestamps.length >= rateLimitMax) {
+    requestLog.set(userId, timestamps);
+    return true;
+  }
+  timestamps.push(now);
+  requestLog.set(userId, timestamps);
+  return false;
+}
 
 function configuration() {
   const key = process.env.GEMINI_API_KEY?.trim() || '';
@@ -41,6 +57,11 @@ export async function POST(request: Request) {
   if ((origin && origin !== new URL(request.url).origin) || request.headers.get('sec-fetch-site') === 'cross-site') {
     return NextResponse.json({ error: 'This request must come from TripDibo.' }, { status: 403, headers });
   }
+  const session = await auth();
+  const userId = session?.user?.id;
+  if (!userId) {
+    return NextResponse.json({ error: 'Please sign in to use the AI assistant.' }, { status: 401, headers });
+  }
   let body: Record<string, unknown>;
   try {
     const raw = await request.text();
@@ -61,9 +82,10 @@ export async function POST(request: Request) {
   const { key, model, validModel } = configuration();
   if (!key) return NextResponse.json({ error: 'Gemini needs an API key. Add GEMINI_API_KEY to .env.local and restart the app.' }, { status: 503, headers });
   if (!validModel) return NextResponse.json({ error: 'Use a valid Gemini model name in GEMINI_MODEL.' }, { status: 503, headers });
-  // Acquire after reading the request so two concurrent body reads cannot bypass the lock.
-  if (running) return NextResponse.json({ error: 'The assistant is already working. Please wait for that response.' }, { status: 429, headers });
-  running = true;
+  // Acquire per-user lock after reading the request so concurrent body reads cannot bypass it.
+  if (activeUsers.has(userId)) return NextResponse.json({ error: 'The assistant is already working. Please wait for that response.' }, { status: 429, headers });
+  if (isRateLimited(userId)) return NextResponse.json({ error: 'Too many requests. Please wait a minute before asking again.' }, { status: 429, headers });
+  activeUsers.add(userId);
   try {
     const response = await fetch(apiBase + encodeURIComponent(model) + ':generateContent', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
@@ -95,5 +117,5 @@ export async function POST(request: Request) {
     const name = error instanceof Error ? error.name : '';
     if (name === 'TimeoutError' || name === 'AbortError') return NextResponse.json({ error: 'The request timed out or was stopped. Try a shorter request.' }, { status: 504, headers });
     return NextResponse.json({ error: 'Could not reach Gemini. Check your internet connection and try again.' }, { status: 503, headers });
-  } finally { running = false; }
+  } finally { activeUsers.delete(userId); }
 }

@@ -20,7 +20,7 @@ export function tripStatus(trip: Trip) {
   if (trip.startDate && trip.startDate <= today && (!trip.endDate || trip.endDate >= today)) return 'Ongoing';
   return 'Upcoming';
 }
-export function money(amount: number, currency = 'USD') { try { return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 2 }).format(amount); } catch { return `${amount.toFixed(2)} ${currency}`; } }
+export function money(amount: number, currency = 'BDT') { try { return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 2 }).format(amount); } catch { return `${amount.toFixed(2)} ${currency}`; } }
 export function downloadFile(name: string, content: string, type = 'application/json') {
   const url = URL.createObjectURL(new Blob([content], { type }));
   const anchor = document.createElement('a'); anchor.href = url; anchor.download = name; anchor.click();

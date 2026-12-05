@@ -62,6 +62,7 @@ function LoginForm() {
 
       // Sign in with credentials
       const result = await signIn("credentials", {
+        name,
         email,
         password,
         redirect: false,
