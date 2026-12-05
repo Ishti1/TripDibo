@@ -1,4 +1,6 @@
 "use client";
+import ProfileAvatar from "@/components/ProfileAvatar";
+import { useSession } from "next-auth/react";
 import { useEffect, useRef, useState } from 'react';
 import { Bot, Send, Sparkles, Route, Wallet, Package, Check, RefreshCw, Square, MessageCircle, Cloud, ChevronDown } from 'lucide-react';
 import { Trip, useTripStore } from '@/store/useTripStore';
@@ -7,6 +9,7 @@ import { planningContext } from '@/lib/assistant';
 import { money } from '@/lib/travel';
 type Status={ready:boolean;configured:boolean;connected:boolean;model:string;message:string};
 export default function AssistantPanel({ trip }: { trip: Trip }) {
+  const { data: session } = useSession();
   const store=useTripStore();
   const messages=store.assistantMessages.filter(m=>m.tripId===trip.id);
   const [mode, setMode] = useState<'plan' | 'maps'>('plan');
@@ -54,7 +57,7 @@ export default function AssistantPanel({ trip }: { trip: Trip }) {
       {status && !status.ready && <div className="ai-setup" role="status"><Cloud size={20}/><div><strong>{status.message}</strong>{!status.configured && <><p>Get a key from <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">Google AI Studio</a>, add <code>GEMINI_API_KEY</code> to <code>.env.local</code>, and restart the app.</p><span>Keep your key on the server. Never paste it into chat.</span></>}<p>Use “Check AI connection” after updating setup.</p></div></div>}
       <div className="assistant-messages" aria-live="polite" aria-busy={busy}>
         {!messages.length && mode === 'plan' && <div className="assistant-welcome"><MessageCircle size={31}/><h3>A little help, a better adventure.</h3><p>Tell me your interests, pace, and budget. I’ll use your bookings as the starting point.</p><div className="prompt-suggestions"><button disabled={busy||status?.configured===false} onClick={()=>send('Create a relaxed itinerary for the first three days of this trip, around my existing bookings.')}><Route size={18}/><strong>Shape my itinerary</strong><span>Work around booked stays and journeys</span></button><button disabled={busy||status?.configured===false} onClick={()=>send('Build a realistic total-trip budget in my trip currency for all travelers. Include existing expenses and unrecorded bookings exactly once, and show category estimates.')}><Wallet size={18}/><strong>Build my budget</strong><span>Know what’s booked and what’s left</span></button><button disabled={busy||status?.configured===false} onClick={()=>send('Review my saved bookings and itinerary for timing conflicts, missing details, and things I should prepare.')}><Check size={18}/><strong>Check my plans</strong><span>Spot gaps before departure</span></button></div></div>}
-        {messages.map(m=><article className={`chat-message ${m.role}`} key={m.id}><div className="chat-author">{m.role==='assistant'?<Bot size={16}/>:<span className="tiny-avatar">Y</span>}<strong>{m.role==='assistant'?'TripDibo':'You'}</strong></div><p>{m.content}</p>{m.proposal && <Proposal message={m} trip={trip}/>}</article>)}
+        {messages.map(m=><article className={`chat-message ${m.role}`} key={m.id}><div className="chat-author">{m.role==='assistant'?<Bot size={16}/>:<ProfileAvatar {...session?.user} className="tiny-avatar"/>}<strong>{m.role==='assistant'?'TripDibo':'You'}</strong></div><p>{m.content}</p>{m.proposal && <Proposal message={m} trip={trip}/>}</article>)}
         {busy && <div className="assistant-working"><span className="spinner"/><span>{mode === 'maps' ? 'Looking up places on Google Maps…' : 'Preparing your trip draft…'}<small>Your draft will appear here when it’s ready.</small></span><button className="button secondary" onClick={()=>controller.current?.abort()}><Square size={12}/>Stop</button></div>}
         <div ref={scrollEnd}/>
       </div>

@@ -1,4 +1,5 @@
 "use client";
+import ProfileAvatar from "@/components/ProfileAvatar";
 import { useSession, signOut } from "next-auth/react";
 import Link from "next/link";
 import { LogOut, Bell, Clock } from "lucide-react";
@@ -22,7 +23,6 @@ export default function TopbarUser() {
   }, []);
   
   if (session) {
-    const userInitial = session.user?.name?.[0]?.toUpperCase() || session.user?.email?.[0]?.toUpperCase() || 'Y';
     return (
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
         
@@ -81,8 +81,8 @@ export default function TopbarUser() {
         >
           <LogOut size={16} />
         </button>
-        <Link href="/profile" className="avatar small" aria-label="Open your profile" title="Profile and settings">
-          {session.user?.image ? <img alt="" src={session.user.image} style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }}/> : userInitial}
+        <Link href="/profile" aria-label="Open your profile" title="Profile and settings">
+          <ProfileAvatar {...session.user} className="avatar small"/>
         </Link>
       </div>
     );

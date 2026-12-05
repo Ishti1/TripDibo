@@ -1,4 +1,5 @@
 "use client";
+import ProfileAvatar from "@/components/ProfileAvatar";
 import Link from 'next/link';
 import { usePathname, useSearchParams } from 'next/navigation';
 import { Compass, LayoutGrid, Map, ArrowUpRight, Moon, Plane, Clock, Sparkles } from 'lucide-react';
@@ -82,16 +83,13 @@ function SidebarCountdown() {
 export default function Header({ toggleDarkMode }: { toggleDarkMode: () => void }) {
   const count = useTripStore(s => s.trips.length);
   const { data: session } = useSession();
-  const userName = session?.user?.name || 'Your workspace';
-  const userInitial = session?.user?.name ? session.user.name.charAt(0).toUpperCase() : 'Y';
-  const avatar = session?.user?.image
-    ? <img src={session.user.image} alt="" className="avatar" style={{ objectFit: 'cover' }}/>
-    : <span className="avatar">{userInitial}</span>;
+  const userName = session?.user?.name || 'Trip Board';
+  const avatar = <ProfileAvatar {...session?.user} className="avatar"/>;
   const profileHref = session ? '/profile' : '/login?callbackUrl=/profile';
   return <>
     <aside className="sidebar">
       <Link href="/" className="brand"><span className="brand-mark"><Plane size={23}/></span>tripdibo<span className="brand-dot">.</span></Link>
-      <div className="workspace-label">YOUR TRAVEL SPACE</div>
+      <div className="workspace-label">TRIP BOARD</div>
       <Suspense><Navigation/></Suspense><SidebarCountdown />
       <div className="sidebar-bottom">
         <div className="local-status"><span/>{session ? 'Synced with cloud' : 'Saved on this device'}</div>

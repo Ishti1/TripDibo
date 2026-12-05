@@ -145,7 +145,7 @@ export default function DiscoverDetailPage() {
     <main className="dashboard detail-page">
       <div className="topbar">
         <div className="breadcrumb">
-          <Link href="/">Your workspace</Link>
+          <Link href="/">Trip Board</Link>
           <span>/</span>
           <Link href="/?view=explore">Discover</Link>
           <span>/</span>

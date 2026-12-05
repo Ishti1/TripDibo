@@ -1,5 +1,6 @@
 "use client";
 
+import ProfileAvatar from "@/components/ProfileAvatar";
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import Link from "next/link";
@@ -97,7 +98,7 @@ export default function ProfileSettings(props: Props) {
   }
 
   return <main className={styles.page}>
-    <Link className={styles.back} href="/"><ArrowLeft size={15}/> Workspace</Link>
+    <Link className={styles.back} href="/"><ArrowLeft size={15}/> Trip Board</Link>
     <h1>Profile and settings</h1>
     <div className={styles.grid}>
       <section className={styles.card}>
@@ -105,7 +106,7 @@ export default function ProfileSettings(props: Props) {
         <form className="form-stack" onSubmit={submitProfile}>
           <fieldset disabled={busy !== null} className={styles.fields}>
             <div className={styles.photoRow}>
-              <span className={styles.photo}>{image ? <img src={image} alt="Profile preview"/> : (savedName || props.email || "Y")[0].toUpperCase()}</span>
+              <ProfileAvatar name={savedName} email={props.email} image={image} className={styles.photo}/>
               <div><label className={styles.upload}><Camera size={15}/> Choose photo
                 <input type="file" accept="image/jpeg,image/png,image/webp" onChange={e => {
                   const chosen = e.target.files?.[0];
