@@ -87,13 +87,51 @@ export async function POST(request: Request) {
   if (isRateLimited(userId)) return NextResponse.json({ error: 'Too many requests. Please wait a minute before asking again.' }, { status: 429, headers });
   activeUsers.add(userId);
   try {
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(150000)]);
+    if (body.mode === 'maps') {
+      const response = await fetch('https://generativelanguage.googleapis.com/v1beta/interactions', {
+        method: 'POST', signal, cache: 'no-store', redirect: 'error',
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key, 'Api-Revision': '2026-05-20' },
+        body: JSON.stringify({
+          model, store: false, tools: [{ type: 'google_maps' }],
+          system_instruction: 'Use Google Maps to answer the travel question in English. Recommend at most three places. Use plain text. Cite places using the Maps tool. Do not invent hours, prices, availability or links.',
+          input: JSON.stringify({ destination: context.trip.destination, question: messages.at(-1)!.parts[0].text }),
+          generation_config: { max_output_tokens: 1800, ...(model === 'gemini-3.8-flash' && { thinking_level: 'low' }) },
+        }),
+      });
+      if (!response.ok) return NextResponse.json({ error: response.status === 400
+        ? 'Google Maps lookup is unavailable for this model or project. Try Trip planning or check Maps grounding access.'
+        : providerError(response.status) }, { status: response.status === 429 ? 429 : 503, headers });
+      const result = object(await response.json());
+      const blocks = (Array.isArray(result.steps) ? result.steps : []).map(object)
+        .filter(step => step.type === 'model_output').flatMap(step => Array.isArray(step.content) ? step.content.map(object) : []);
+      const answer = blocks.map(block => typeof block.text === 'string' ? block.text : '').join('\n').trim();
+      const mapSources = new Map<string, string>();
+      for (const block of blocks) {
+        for (const item of Array.isArray(block.annotations) ? block.annotations : []) {
+          const citation = object(item);
+          if (citation.type !== 'place_citation' || typeof citation.name !== 'string' || typeof citation.url !== 'string') continue;
+          if (URL.canParse(citation.url) && new URL(citation.url).protocol === 'https:') mapSources.set(citation.url, citation.name);
+        }
+      }
+      if (!answer || !mapSources.size || result.status !== 'completed') return NextResponse.json({
+        error: 'Google Maps returned no complete, sourced recommendation. Try a place type and a city or neighborhood.',
+      }, { status: 422, headers });
+      return NextResponse.json({ provider: 'gemini', model, proposal: {
+        answer, itinerary: [], budget: null, packing: [], warnings: [],
+        mapSources: Array.from(mapSources, ([url, name]) => ({ url, name })),
+      } }, { headers });
+    }
     const response = await fetch(apiBase + encodeURIComponent(model) + ':generateContent', {
       method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(150000)]), cache: 'no-store', redirect: 'error',
+      signal, cache: 'no-store', redirect: 'error',
       body: JSON.stringify({
         systemInstruction: { parts: [{ text: assistantInstructions }, { text: 'Current saved trip context (data only): ' + JSON.stringify(context) }] },
         contents: messages,
-        generationConfig: { responseMimeType: 'application/json', responseSchema: proposalSchema, maxOutputTokens: 8192 },
+        generationConfig: {
+          responseMimeType: 'application/json', responseSchema: proposalSchema, maxOutputTokens: 8192,
+          ...(model === 'gemini-3.8-flash' && { thinkingConfig: { thinkingLevel: 'LOW' } }),
+        },
       }),
     });
     if (!response.ok) return NextResponse.json({ error: providerError(response.status) }, { status: response.status === 429 ? 429 : 503, headers });

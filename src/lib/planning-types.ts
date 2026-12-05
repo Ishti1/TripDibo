@@ -17,6 +17,7 @@ export type PlanSuggestion = {
   location: string; estimatedCost: number; notes: string;
 };
 export type AssistantProposal = {
+  mapSources?: { name: string; url: string }[];
   answer: string; itinerary: PlanSuggestion[]; budget: BudgetPlan | null; packing: string[]; warnings: string[];
 };
 export type AssistantMessage = {

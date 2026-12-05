@@ -24,7 +24,9 @@ No Ollama process or local model download is needed. Existing ai:start/ai:pull h
 
 The server sends your recent chat and selected trip context to Google Gemini: destination, dates, traveler count, budget, itinerary, booking schedules and costs, expense descriptions and amounts, and packing names. Ticket files, booking references, guest names, booking notes, and booking links are excluded from automatic context. Chat is sent as written. Google's free tier may use submitted content to improve its products; see its [terms](https://ai.google.dev/gemini-api/terms).
 
-Responses are structured itinerary, budget, and packing drafts. Changes require an explicit apply action. The app checks dates, currencies, and amounts, calculates totals, avoids counting linked booking payments twice, and skips matching plans. Gemini has no live price, availability, browsing, payment, or booking tools in this integration. Costs are estimates.
+Trip planning returns structured itinerary, budget, and packing drafts. Changes require an explicit apply action. The app checks dates, currencies, and amounts, calculates totals, avoids counting linked booking payments twice, and skips matching plans. Costs are estimates.
+
+Choose **Find places · Google Maps** for an English-language place lookup. Gemini receives the question and trip destination. Each recommendation response displays links from the provider's Google Maps citations. Maps access and quota are managed in the same Gemini API project. Ordinary trip planning uses compact recent chat history and requests low thinking on Gemini 3.8 Flash.
 
 Requests use Google's HTTPS API with the key in a server-only header. Connection checks retrieve model metadata without generating content. Clear errors cover missing/invalid keys, unavailable models, quotas, blocked responses, timeouts, and invalid output. No key or raw provider diagnostic is returned to the browser.
 

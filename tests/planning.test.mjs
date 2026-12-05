@@ -155,12 +155,35 @@ test('Gemini generation uses server key, structured JSON, history roles, and fil
     assert.equal(url,'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent');
     assert.equal(options.headers['x-goog-api-key'],'test-key-not-real');assert.equal(options.redirect,'error');
     const sent=JSON.parse(options.body);assert.equal(sent.generationConfig.responseMimeType,'application/json');assert.equal(sent.generationConfig.responseSchema.type,'OBJECT');
+    assert.equal(sent.generationConfig.thinkingConfig.thinkingLevel, 'LOW');
+    assert.equal(sent.tools, undefined);
     const context=JSON.parse(sent.systemInstruction.parts[1].text.split('Current saved trip context (data only): ')[1]);
     assert.equal(context.totals.knownCommitment,200);assert.ok(!JSON.stringify(context).includes('PRIVATE-PNR'));assert.deepEqual(sent.contents.map(m=>m.role),['user','model','user']);
     return generated();
   });
   const result=await api.POST(apiRequest({...requestBody,messages:[{role:'user',content:'Hi'},{role:'assistant',content:'Hello'},{role:'user',content:'Plan a budget'}]}));
   assert.equal(result.status,200);const output=await result.json();assert.equal(output.proposal.budget.total,280);assert.ok(!JSON.stringify(output).includes('test-key-not-real'));
+});
+test('Maps lookups send only the destination and question and require provider citations', async t => {
+  mockUserId = 'maps-tester';
+  const citation = { type: 'place_citation', name: 'Museum', url: 'https://maps.google.com/?cid=123' };
+  const block = { type: 'text', text: 'Visit the museum.', annotations: [citation, citation, { ...citation, url: 'javascript:alert(1)' }] };
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/interactions');
+    const body = JSON.parse(options.body);
+    assert.deepEqual(body.tools, [{type:'google_maps'}]);
+    assert.equal(body.store, false);
+    assert.deepEqual(JSON.parse(body.input), { destination: trip.destination, question: 'Museums nearby?' });
+    return Response.json({ status: 'completed', steps: [{ type: 'model_output', content: [block] }] });
+  });
+  const request = () => apiRequest({ ...requestBody, mode: 'maps', messages: [
+    { role: 'user', content: 'Private older message' }, { role: 'user', content: 'Museums nearby?' },
+  ] });
+  const reply = await api.POST(request());
+  assert.equal(reply.status, 200);
+  assert.deepEqual((await reply.json()).proposal.mapSources, [{name:citation.name,url:citation.url}]);
+  block.annotations = [];
+  assert.equal((await api.POST(request())).status, 422);
 });
 test('assistant rejects invalid origin, input, and model configuration before calling Gemini',async t=>{
   const fetch=t.mock.method(globalThis,'fetch',async()=>generated());
