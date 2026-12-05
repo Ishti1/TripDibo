@@ -185,6 +185,24 @@ test('Maps lookups send only the destination and question and require provider c
   block.annotations = [];
   assert.equal((await api.POST(request())).status, 422);
 });
+test('general travel chat streams a complete answer without a saved trip', async t => {
+  t.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.match(url, /:streamGenerateContent\?alt=sse$/);
+    const sent = JSON.parse(options.body);
+    assert.equal(sent.generationConfig.thinkingConfig.thinkingLevel, 'LOW');
+    const encoder = new TextEncoder();
+    return new Response(new ReadableStream({start(controller) {
+      controller.enqueue(encoder.encode('data: {"candidates":[{"content":{"parts":[{"text":"Day'));
+      controller.enqueue(encoder.encode(' 1 in Thailand"}]}}]}\n\ndata: {"candidates":[{"finishReason":"STOP"}]}\n\n'));
+      controller.close();
+    }}));
+  });
+  const request = () => apiRequest({ mode: 'chat', messages: [{role:'user',content:'Plan a Thailand itinerary'}] });
+  const reply = await api.POST(request());
+  assert.equal(reply.status, 200);
+  assert.equal(await assistant.readChat(reply, () => {}), 'Day 1 in Thailand');
+  assert.equal(await assistant.readChat(await api.POST(request()), () => {}), 'Day 1 in Thailand');
+});
 test('assistant rejects invalid origin, input, and model configuration before calling Gemini',async t=>{
   const fetch=t.mock.method(globalThis,'fetch',async()=>generated());
   assert.equal((await api.POST(apiRequest(requestBody,'https://other.example'))).status,403);

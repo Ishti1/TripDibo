@@ -1,0 +1,17 @@
+.layout { display: grid; grid-template-columns: minmax(160px, 205px) minmax(0, 1fr); gap: 22px; margin-top: 24px; }
+.content { min-width: 0; }
+.content :global(.assistant-layout) { grid-template-columns: minmax(0, 1fr); }
+.content :global(.assistant-context) { display: none; }
+.history { display: flex; flex-direction: column; gap: 8px; align-self: start; max-height: 65dvh; overflow: auto; padding: 14px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); }
+.history h2 { margin: 8px 0 2px; font-size: 14px; font-weight: 600; }
+.history p { color: var(--muted); font-size: 12px; }
+.chat { display: flex; align-items: center; gap: 8px; padding: 8px; border-radius: 6px; text-align: left; font-size: 13px; }
+.chat svg { flex: none; }
+.chat span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.chat:hover, .chat[aria-current] { background: var(--sage); }
+.trip { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: 13px; margin-bottom: 18px; }
+.trip select { max-width: 100%; padding: 6px; border: 1px solid var(--line); background: var(--surface); border-radius: 6px; }
+@media (max-width: 980px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .history { max-height: 185px; }
+}

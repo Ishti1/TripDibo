@@ -21,6 +21,8 @@ export type AssistantProposal = {
   answer: string; itinerary: PlanSuggestion[]; budget: BudgetPlan | null; packing: string[]; warnings: string[];
 };
 export type AssistantMessage = {
+  threadId?: string;
+  guideTripId?: string;
   id: string; tripId: string; role: 'user' | 'assistant'; content: string; createdAt: string;
   proposal?: AssistantProposal; currency?: string; appliedItinerary?: boolean; appliedBudget?: boolean; appliedPacking?: boolean;
 };
