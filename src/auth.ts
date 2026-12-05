@@ -37,17 +37,6 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
         if (!email || !password) return null;
 
-        // Temporary development bypass: allow any non-empty email & password
-        if (process.env.NODE_ENV !== "production") {
-          const name = (credentials?.name as string | undefined)?.trim() || email.split("@")[0] || "Explorer";
-          return {
-            id: `dev_${email}`,
-            name,
-            email,
-            image: null,
-          };
-        }
-
         const user = await prisma.user.findUnique({ where: { email } });
 
         if (!user || !user.password) {
@@ -74,12 +63,23 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
 
   pages: {
     signIn: "/login",
+    error: "/login",
   },
 
   callbacks: {
-    async jwt({ token, user }) {
+    async jwt({ token, user, trigger }) {
+      if (!user && typeof token.id === "string" && token.id.startsWith("dev_")) return null;
       if (user) {
         token.id = user.id;
+      }
+      if (trigger === "update" && typeof token.id === "string") {
+        const profile = await prisma.user.findUnique({
+          where: { id: token.id },
+          select: { name: true, image: true },
+        });
+        if (!profile) return null;
+        token.name = profile.name;
+        token.picture = profile.image;
       }
       return token;
     },

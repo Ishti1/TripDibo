@@ -4,9 +4,12 @@ import bcrypt from "bcryptjs";
 
 export async function POST(req: NextRequest) {
   try {
-    const { name, email, password } = await req.json();
+    const body = await req.json();
+    const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+    const name = typeof body?.name === "string" ? body.name.trim() : "";
+    const password = body?.password;
 
-    if (!email || !password) {
+    if (!email || typeof password !== "string" || !password) {
       return NextResponse.json(
         { error: "Email and password are required." },
         { status: 400 }
@@ -20,17 +23,9 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Temporary development bypass: skip DB registration
-    if (process.env.NODE_ENV !== "production") {
-      return NextResponse.json(
-        { message: "Account created successfully.", userId: `dev_${email.trim().toLowerCase()}` },
-        { status: 201 }
-      );
-    }
-
     // Check if user already exists
     const existingUser = await prisma.user.findUnique({
-      where: { email: email.toLowerCase() },
+      where: { email },
     });
 
     if (existingUser) {
@@ -46,7 +41,7 @@ export async function POST(req: NextRequest) {
     const user = await prisma.user.create({
       data: {
         name: name || email.split("@")[0],
-        email: email.toLowerCase(),
+        email,
         password: hashedPassword,
       },
     });

@@ -84,5 +84,30 @@ export default function Header({ toggleDarkMode }: { toggleDarkMode: () => void 
   const { data: session } = useSession();
   const userName = session?.user?.name || 'Your workspace';
   const userInitial = session?.user?.name ? session.user.name.charAt(0).toUpperCase() : 'Y';
-  return <><aside className="sidebar"><Link href="/" className="brand"><span className="brand-mark"><Plane size={23}/></span>tripdibo<span className="brand-dot">.</span></Link><div className="workspace-label">YOUR TRAVEL SPACE</div><Suspense><Navigation/></Suspense><SidebarCountdown /><div className="sidebar-bottom"><div className="local-status"><span/>{session ? 'Synced with cloud' : 'Saved on this device'}</div><button className="profile-button" onClick={toggleDarkMode} title="Switch light or dark appearance">{session?.user?.image ? <img src={session.user.image} alt="Avatar" className="avatar" style={{ objectFit: 'cover' }}/> : <span className="avatar">{userInitial}</span>}<span><strong>{userName}</strong><small>{count} {count === 1 ? 'adventure' : 'adventures'} and counting</small></span><Moon size={17}/></button></div></aside><header className="mobile-header"><Link className="brand" href="/"><span className="brand-mark"><Plane size={20}/></span>tripdibo.</Link><button className="icon-button" onClick={toggleDarkMode} aria-label="Toggle color theme"><Moon size={19}/></button></header><div className="mobile-navigation"><Suspense><Navigation/></Suspense></div></>;
+  const avatar = session?.user?.image
+    ? <img src={session.user.image} alt="" className="avatar" style={{ objectFit: 'cover' }}/>
+    : <span className="avatar">{userInitial}</span>;
+  const profileHref = session ? '/profile' : '/login?callbackUrl=/profile';
+  return <>
+    <aside className="sidebar">
+      <Link href="/" className="brand"><span className="brand-mark"><Plane size={23}/></span>tripdibo<span className="brand-dot">.</span></Link>
+      <div className="workspace-label">YOUR TRAVEL SPACE</div>
+      <Suspense><Navigation/></Suspense><SidebarCountdown />
+      <div className="sidebar-bottom">
+        <div className="local-status"><span/>{session ? 'Synced with cloud' : 'Saved on this device'}</div>
+        <Link className="profile-button" href={profileHref} aria-label="Open your profile">
+          {avatar}<span><strong>{userName}</strong><small>{count} {count === 1 ? 'adventure' : 'adventures'} and counting</small></span><ArrowUpRight size={17}/>
+        </Link>
+        <button className="icon-button" onClick={toggleDarkMode} aria-label="Toggle color theme"><Moon size={17}/></button>
+      </div>
+    </aside>
+    <header className="mobile-header">
+      <Link className="brand" href="/"><span className="brand-mark"><Plane size={20}/></span>tripdibo.</Link>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <button className="icon-button" onClick={toggleDarkMode} aria-label="Toggle color theme"><Moon size={19}/></button>
+        {session && <Link href={profileHref} aria-label="Open your profile">{avatar}</Link>}
+      </div>
+    </header>
+    <div className="mobile-navigation"><Suspense><Navigation/></Suspense></div>
+  </>;
 }

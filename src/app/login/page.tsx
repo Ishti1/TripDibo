@@ -33,7 +33,12 @@ function LoginForm() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [name, setName] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() => {
+    const reason = searchParams.get("error");
+    if (reason === "OAuthAccountNotLinked") return "Use the sign-in method you originally used for this email.";
+    if (reason === "AccessDenied") return "Sign-in was declined. You can try again.";
+    return reason ? "Sign-in could not be completed. Please try again later." : "";
+  });
   const [loading, setLoading] = useState(false);
   const [oauthLoading, setOauthLoading] = useState<string | null>(null);
 
@@ -65,19 +70,22 @@ function LoginForm() {
         name,
         email,
         password,
+        redirectTo: callbackUrl,
         redirect: false,
       });
 
-      if (result?.error) {
+      if (!result?.ok || result.error || !result.url) {
         setError(
           isSignUp
             ? "Account created but sign-in failed. Please try signing in."
-            : "Invalid email or password."
+            : result?.error === "CredentialsSignin"
+              ? "Invalid email or password."
+              : "Sign-in is unavailable. Please try again later."
         );
         if (isSignUp) setIsSignUp(false);
         setLoading(false);
       } else {
-        router.push(callbackUrl);
+        router.replace(result.url);
         router.refresh();
       }
     } catch {

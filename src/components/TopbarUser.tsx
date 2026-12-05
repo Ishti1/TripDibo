@@ -81,9 +81,9 @@ export default function TopbarUser() {
         >
           <LogOut size={16} />
         </button>
-        <span className="avatar small" title={session.user?.name || session.user?.email || 'User'}>
-          {userInitial}
-        </span>
+        <Link href="/profile" className="avatar small" aria-label="Open your profile" title="Profile and settings">
+          {session.user?.image ? <img alt="" src={session.user.image} style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }}/> : userInitial}
+        </Link>
       </div>
     );
   }

@@ -13,6 +13,46 @@ function loadTs(relative, overrides={}) {
   mod._compile(output,filename);return mod.exports;
 }
 const memory=new Map();
+test('profile saves are scoped to the session and cannot change the sign-in email', async () => {
+  let write;
+  const { saveProfile } = loadTs('src/app/profile/actions.ts', {
+    '@/auth': { auth: async () => ({ user: { id: 'signed-in' } }) },
+    '@/lib/prisma': { prisma: { user: { update: async input => { write = input; } } } },
+  });
+  const form = new FormData();
+  form.set('id', 'another-account');
+  form.set('name', ' Ada ');
+  form.set('contactEmail', 'contact@example.com');
+  assert.equal(await saveProfile(form), null);
+  assert.deepEqual(write.where, { id: 'signed-in' });
+  assert.equal(write.data.name, 'Ada');
+  assert.equal(write.data.email, undefined);
+  assert.equal(write.data.profile.upsert.create.contactEmail, 'contact@example.com');
+});
+
+test('password changes verify the old password before replacing its hash', async () => {
+  const bcrypt = (await import('bcryptjs')).default;
+  const previous = await bcrypt.hash('original-password', 4);
+  let write;
+  const { changePassword } = loadTs('src/app/profile/actions.ts', {
+    '@/auth': { auth: async () => ({ user: { id: 'signed-in' } }) },
+    '@/lib/prisma': { prisma: { user: {
+      findUnique: async () => ({ password: previous }),
+      updateMany: async input => { write = input; return { count: 1 }; },
+    } } },
+    bcryptjs: { default: bcrypt },
+  });
+  const form = new FormData();
+  form.set('newPassword', 'replacement-password');
+  form.set('confirm', 'replacement-password');
+  form.set('current', 'wrong-password');
+  assert.match(await changePassword(form), /could not be verified/);
+  assert.equal(write, undefined);
+  form.set('current', 'original-password');
+  assert.equal(await changePassword(form), null);
+  assert.deepEqual(write.where, { id: 'signed-in', password: previous });
+  assert.ok(await bcrypt.compare('replacement-password', write.data.password));
+});
 globalThis.localStorage={getItem:k=>memory.get(k)||null,setItem:(k,v)=>memory.set(k,v),removeItem:k=>memory.delete(k)};
 const assistant=loadTs('src/lib/assistant.ts');
 const {planningContext,validateProposal,isDate}=assistant;
