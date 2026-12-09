@@ -13,6 +13,53 @@ function loadTs(relative, overrides={}) {
   mod._compile(output,filename);return mod.exports;
 }
 const memory=new Map();
+test('full trips require owner approval and increment the traveler count only once', async () => {
+  let account = 'guest-3';
+  const trip = { id: 'trip', userId: 'owner', members: 4, collaborators: ['guest-1', 'guest-2'] };
+  const pending = new Map();
+  const key = query => query.where.tripId_requesterId.requesterId;
+  const tx = {
+    trip: {
+      findUnique: async () => trip,
+      findFirst: async ({where}) => where.userId === trip.userId ? trip : null,
+      update: async ({data}) => {
+        if (data.members) trip.members += data.members.increment;
+        trip.collaborators.push(data.collaborators.push);
+        return trip;
+      },
+    },
+    tripJoinRequest: {
+      findUnique: async query => pending.get(key(query)),
+      create: async ({data}) => pending.set(data.requesterId, {status:'pending'}),
+      delete: async query => pending.delete(key(query)),
+      update: async query => pending.set(key(query), query.data),
+    },
+  };
+  const { joinSharedTrip, reviewTripJoinRequest } = loadTs('src/app/actions/trip.ts', {
+    '@/auth': { auth: async () => ({user:{id:account}}) },
+    '@/lib/prisma': { prisma: { $transaction: async run => run(tx) } },
+  });
+  assert.equal((await joinSharedTrip('trip', false)).status, 'joined');
+  account = 'guest-4';
+  assert.deepEqual(await joinSharedTrip('trip', false), {status:'full'});
+  assert.equal(pending.size, 0);
+  assert.deepEqual(await joinSharedTrip('trip'), {status:'pending'});
+  assert.deepEqual(await joinSharedTrip('trip'), {status:'pending'});
+  await assert.rejects(reviewTripJoinRequest('trip', account, true), /Unauthorized/);
+  assert.equal(trip.members, 4);
+  account = 'owner';
+  assert.equal(await reviewTripJoinRequest('trip', 'guest-4', true), 5);
+  assert.equal(await reviewTripJoinRequest('trip', 'guest-4', true), null);
+  assert.equal(trip.members, 5);
+  account = 'guest-4';
+  assert.equal((await joinSharedTrip('trip', false)).status, 'joined');
+  account = 'guest-5';
+  assert.deepEqual(await joinSharedTrip('trip'), {status:'pending'});
+  account = 'owner';
+  assert.equal(await reviewTripJoinRequest('trip', 'guest-5', false), 5);
+  account = 'guest-5';
+  assert.deepEqual(await joinSharedTrip('trip'), {status:'declined'});
+});
 test('profile saves are scoped to the session and cannot change the sign-in email', async () => {
   let write;
   const { saveProfile } = loadTs('src/app/profile/actions.ts', {

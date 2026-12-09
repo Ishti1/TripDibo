@@ -24,6 +24,7 @@ model User {
   sessions      Session[]
   profile       UserProfile?
   trips         Trip[]
+  joinRequests  TripJoinRequest[]
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 }
@@ -99,9 +100,21 @@ model Trip {
   activities  ActivityLog[]
   bookings    Booking[]
   messages    AssistantMessage[]
+  joinRequests TripJoinRequest[]
 
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
+}
+
+model TripJoinRequest {
+  tripId      String
+  requesterId String
+  trip         Trip @relation(fields: [tripId], references: [id], onDelete: Cascade)
+  requester    User @relation(fields: [requesterId], references: [id], onDelete: Cascade)
+  status       String @default("pending")
+
+  @@id([tripId, requesterId])
+  @@index([requesterId])
 }
 
 model ItineraryItem {

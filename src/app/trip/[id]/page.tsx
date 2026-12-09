@@ -15,17 +15,18 @@ import Modal from '@/components/Modal';
 import TripForm from '@/components/TripForm';
 import { dateLabel, localDate, money, tripStatus } from '@/lib/travel';
 import { currencies } from '@/lib/currencies';
-import { getSharedTrip, joinSharedTrip } from '@/app/actions/trip';
+import { getSharedTrip, getTripInvitationStatus, joinSharedTrip, listTripJoinRequests, reviewTripJoinRequest } from '@/app/actions/trip';
 import { useSession } from 'next-auth/react';
 
 type Tab = 'itinerary' | 'expenses' | 'packing' | 'ideas' | 'bookings' | 'assistant';
-type FormKind = Exclude<Tab,'bookings'|'assistant'> | 'delete' | null;
+type FormKind = Exclude<Tab,'bookings'|'assistant'> | 'delete' | 'requests' | null;
 const categoryIcons = { activity: Compass, food: Coffee, transport: Plane, hotel: Hotel };
 
 export default function TripPage() {
+  const { id } = useParams<{ id: string }>();
   return (
     <Suspense fallback={<div className="loading-state">Loading trip…</div>}>
-      <TripPageContent />
+      <TripPageContent key={id} />
     </Suspense>
   );
 }
@@ -36,10 +37,14 @@ function TripPageContent() {
   const shouldAutoJoin = searchParams.get('join') === '1';
   const store = useTripStore(); const trip = store.trips.find(t => t.id === id);
   const mergeSharedTrip = useTripStore(s => s.mergeSharedTrip);
-  const { data: session } = useSession();
+  const { data: session, status: sessionStatus } = useSession();
   const userId = session?.user?.email || 'guest';
-  const [canJoinShared, setCanJoinShared] = useState(false);
+  const accountId = session?.user?.id;
+  const [access, setAccess] = useState<'loading' | 'joined' | 'open' | 'full' | 'pending' | 'declined' | 'missing' | 'error'>('loading');
+  const [isTripOwner, setIsTripOwner] = useState(false);
   const [joining, setJoining] = useState(false);
+  const [requests, setRequests] = useState<Awaited<ReturnType<typeof listTripJoinRequests>> | null>(null);
+  const [reviewing, setReviewing] = useState(false);
 
   const hydrateFromCloudTrip = (cloudTrip: NonNullable<Awaited<ReturnType<typeof getSharedTrip>>>) => {
     const mappedTrip: Trip = {
@@ -62,35 +67,47 @@ function TripPageContent() {
         ? (cloudTrip.sharedState as TripSharedState)
         : null;
     mergeSharedTrip(mappedTrip, sharedState);
+    setIsTripOwner(cloudTrip.userId === accountId);
+    setAccess('joined');
   };
 
   useEffect(() => {
-    if (!session?.user) return;
-    const loader = shouldAutoJoin ? joinSharedTrip(id) : getSharedTrip(id);
-    loader
-      .then((cloudTrip) => {
-        if (!cloudTrip) return;
-        setCanJoinShared(false);
-        hydrateFromCloudTrip(cloudTrip);
-      })
-      .catch((err) => {
-        if (err instanceof Error && err.message === 'Forbidden') {
-          setCanJoinShared(true);
+    if (!accountId) return;
+    let active = true;
+    async function load() {
+      try {
+        const cloudTrip = await getSharedTrip(id);
+        if (!active) return;
+        if (cloudTrip) {
+          hydrateFromCloudTrip(cloudTrip);
+        } else if (shouldAutoJoin) {
+          const result = await joinSharedTrip(id, false);
+          if (!active) return;
+          if (result.status === 'joined') hydrateFromCloudTrip(result.trip);
+          else setAccess(result.status);
         } else {
-          console.warn(err);
+          const invitation = await getTripInvitationStatus(id);
+          if (active) setAccess(invitation);
         }
-      });
+      } catch {
+        if (active) setAccess('error');
+      }
+    }
+    void load();
+    return () => { active = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [id, session?.user?.email, shouldAutoJoin, mergeSharedTrip]);
+  }, [id, accountId, shouldAutoJoin, mergeSharedTrip]);
 
   async function handleExplicitJoin() {
     setJoining(true);
     try {
-      const cloudTrip = await joinSharedTrip(id);
-      if (!cloudTrip) return;
-      setCanJoinShared(false);
-      hydrateFromCloudTrip(cloudTrip);
-      toast.success('You joined this trip!');
+      const result = await joinSharedTrip(id);
+      if (result.status === 'joined') {
+        hydrateFromCloudTrip(result.trip);
+        toast.success('You joined this trip!');
+      } else {
+        setAccess(result.status);
+      }
     } catch {
       toast.error('Could not join this trip. Make sure you are signed in.');
     } finally {
@@ -105,6 +122,25 @@ function TripPageContent() {
   const allBookings = store.bookings.filter(b => b.tripId === id);
   
   const [tab, setTab] = useState<Tab>('itinerary'); const [modal, setModal] = useState<FormKind>(null); const [editing, setEditing] = useState(false);
+  async function openJoinRequests() {
+    setModal('requests');
+    setRequests(null);
+    try { setRequests(await listTripJoinRequests(id)); }
+    catch { toast.error('Could not load join requests.'); setModal(null); }
+  }
+
+  async function decideJoinRequest(requesterId: string, approve: boolean) {
+    setReviewing(true);
+    try {
+      const members = await reviewTripJoinRequest(id, requesterId, approve);
+      if (members !== null) useTripStore.setState(state => ({
+        trips: state.trips.map(item => item.id === id ? { ...item, members } : item),
+      }));
+      setRequests(current => current?.filter(request => request.requesterId !== requesterId) ?? null);
+      toast.success(members === null ? 'This request has already been reviewed.' : approve ? 'Traveler added to the trip.' : 'Request declined.');
+    } catch { toast.error('Could not review this request. Try again.'); }
+    finally { setReviewing(false); }
+  }
   const [subTab, setSubTab] = useState<string>('common');
   
   const expenses = allExpenses.filter(e => (e.ownerId || 'common') === subTab);
@@ -150,7 +186,24 @@ function TripPageContent() {
   }, [id]);
   const [form, setForm] = useState({ title: '', titles: [''], date: '', time: '10:00', category: 'activity', location: '', estimatedCost: '', amount: '', person: 'You', description: '' });
   const packed = packing.filter(p => p.isCompleted).length;
-  if (!trip) return <div className="not-found"><Compass size={40}/><h1>{canJoinShared ? 'You’ve been invited to a trip.' : 'This adventure isn’t here.'}</h1><p className="muted">{canJoinShared ? 'Join this shared trip to view and collaborate on plans.' : 'It may have been removed or saved on another device.'}</p>{canJoinShared ? <button className="button primary" disabled={joining} onClick={handleExplicitJoin}>{joining ? 'Joining…' : 'Join this trip'} <ArrowUpRight size={17}/></button> : <Link className="button primary" href="/">Back to Trip Board <ArrowUpRight size={17}/></Link>}</div>;
+  if (sessionStatus === 'loading' || (accountId && access === 'loading')) return <div className="loading-state">Loading trip…</div>;
+  if (!accountId && (shouldAutoJoin || !trip)) return <div className="not-found"><h1>Sign in to open this trip</h1><Link className="button primary" href={`/login?callbackUrl=${encodeURIComponent(`/trip/${id}?join=1`)}`}>Sign in</Link></div>;
+  if (accountId && ['open', 'full', 'pending', 'declined', 'error'].includes(access)) {
+    const messages = {
+      open: 'Join to view the trip and plan with the group.',
+      full: 'This trip has reached its planned traveler count. Ask the trip owner to add you.',
+      pending: 'Your request is waiting for the trip owner to review it.',
+      declined: 'The trip owner declined your request.',
+      error: 'The trip could not be loaded. Refresh the page to try again.',
+    };
+    return <div className="not-found"><Compass size={40}/><h1>{access === 'pending' ? 'Request sent' : 'Shared trip'}</h1>
+      <p className="muted">{messages[access as keyof typeof messages]}</p>
+      {access !== 'declined' && access !== 'error' && <button className="button primary" disabled={joining} onClick={handleExplicitJoin}>
+        {joining ? 'Checking…' : access === 'full' ? 'Request to join' : access === 'pending' ? 'Check approval' : 'Join this trip'}
+      </button>}
+    </div>;
+  }
+  if (!trip || (accountId && access !== 'joined' && (access !== 'missing' || shouldAutoJoin))) return <div className="not-found"><Compass size={40}/><h1>This adventure isn’t here.</h1><Link className="button primary" href="/">Back to Trip Board</Link></div>;
   const membersCount = Math.max(1, trip.members || 1);
   const getSplitDivisor = (e: Expense) => Math.max(1, e.splitCount || membersCount);
   const getPersonalShare = (e: Expense) => (e.expensePer === 'person' ? e.amount : e.amount / getSplitDivisor(e));
@@ -258,7 +311,7 @@ function TripPageContent() {
   const tabLabels = { itinerary: 'Itinerary', expenses: 'Budget & expenses', packing: 'Packing list', ideas: 'Ideas board', bookings: 'Bookings & tickets', assistant: 'Trip Guide' };
   const addLabels = { itinerary: 'Add a plan', expenses: 'Add expense', packing: 'Add an item', ideas: 'Add an idea' };
   return <main className="dashboard detail-page">
-    <div className="topbar"><div className="breadcrumb"><Link href="/">Trip Board</Link><span>/</span><strong>Trip planner</strong></div><div className="topbar-actions"><label className="today" style={{ gap: '6px' }} title="Trip currency"><span className="sr-only">Currency</span><select aria-label="Change trip currency" value={currency} onChange={e => store.updateTrip(id, { currency: e.target.value })} style={{ background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: '6px', padding: '4px 8px', fontSize: '11px', fontWeight: 600, color: 'var(--ink)', cursor: 'pointer' }}>{currencies.map(c => <option key={c.code} value={c.code}>{c.code}</option>)}</select></label><span className="today"><CalendarDays size={14}/>{new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span><button className="button secondary" style={{ padding: '6px 12px', minHeight: 'auto', fontSize: '11px' }} onClick={openPublishModal} title="Publish itinerary, costs & essentials to Discover"><Globe size={14}/>{publishedId ? 'Published' : 'Publish to Discover'}</button><button className="icon-button" onClick={() => { navigator.clipboard.writeText(window.location.href); toast.success("Share link copied to clipboard!"); }} aria-label="Share trip" title="Share with friends"><Share2 size={17} /></button><button className="icon-button" onClick={() => setModal('delete')} aria-label="Delete trip"><Trash2 size={17}/></button><TopbarUser /></div></div>
+    <div className="topbar"><div className="breadcrumb"><Link href="/">Trip Board</Link><span>/</span><strong>Trip planner</strong></div><div className="topbar-actions"><label className="today" style={{ gap: '6px' }} title="Trip currency"><span className="sr-only">Currency</span><select aria-label="Change trip currency" value={currency} onChange={e => store.updateTrip(id, { currency: e.target.value })} style={{ background: 'var(--surface)', border: '1px solid var(--line)', borderRadius: '6px', padding: '4px 8px', fontSize: '11px', fontWeight: 600, color: 'var(--ink)', cursor: 'pointer' }}>{currencies.map(c => <option key={c.code} value={c.code}>{c.code}</option>)}</select></label><span className="today"><CalendarDays size={14}/>{new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}</span><button className="button secondary" style={{ padding: '6px 12px', minHeight: 'auto', fontSize: '11px' }} onClick={openPublishModal} title="Publish itinerary, costs & essentials to Discover"><Globe size={14}/>{publishedId ? 'Published' : 'Publish to Discover'}</button><button className="icon-button" onClick={() => { navigator.clipboard.writeText(new URL(`/trip/${encodeURIComponent(id)}?join=1`, window.location.origin).href); toast.success("Share link copied to clipboard!"); }} aria-label="Share trip" title="Share with friends"><Share2 size={17} /></button>{isTripOwner && <button className="button secondary" onClick={openJoinRequests}><Users size={15}/>Join requests</button>}{(isTripOwner || !accountId) && <button className="icon-button" onClick={() => setModal('delete')} aria-label="Delete trip"><Trash2 size={17}/></button>}<TopbarUser /></div></div>
     <section className="detail-hero" style={{ backgroundImage: `url(${trip.image})` }}><div className="detail-hero-top"><Link href="/?view=trips" className="button"><ArrowLeft size={15}/>Your adventures</Link><button className="button" onClick={() => setEditing(true)}><Pencil size={14}/>Edit trip</button></div><div className="detail-hero-copy"><span className="status-pill">{tripStatus(trip)}</span><h1>{trip.title}</h1><div className="detail-hero-meta"><span><MapPin size={14}/>{trip.destination}</span><span><CalendarDays size={14}/>{trip.dates}</span><span><Users size={14}/>{trip.members} {trip.members === 1 ? 'traveler' : 'travelers'}</span></div></div></section>
     {tripStatus(trip) === 'Past' && !publishedId && (
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap', padding: '14px 18px', borderRadius: '12px', border: '1px solid var(--line)', background: 'var(--surface)', marginTop: '18px' }}>
@@ -296,8 +349,16 @@ function TripPageContent() {
     {tab === 'packing' && <>{packing.length ? <>{packing.map(item => <article className="packing-row" key={item.id}><button className={`packing-check ${item.isCompleted ? 'checked' : ''}`} role="checkbox" aria-checked={item.isCompleted} aria-label={`Packed: ${item.title}`} onClick={() => { if (canEdit) store.togglePackingItem(item.id); }}>{item.isCompleted && <Check size={16}/>}</button><div className={`plan-info ${item.isCompleted ? 'completed' : ''}`}><h3>{item.title}</h3><p>{item.assignedTo}</p></div>{canEdit && <button className="icon-button" onClick={() => store.deletePackingItem(item.id)} aria-label={`Remove ${item.title}`}><Trash2 size={14}/></button>}</article>)}</> : <Empty icon={<Package/>} title="Pack light. Feel ready." text="Create your checklist, assign items to travelers, and check things off as you go."/>}</>}
     {tab === 'ideas' && <>{ideas.length ? <div className="idea-grid">{[...ideas].sort((a,b) => b.votes - a.votes).map(i => <article className="idea-card" key={i.id}><h3>{i.title}</h3><p>{i.description || 'A possibility worth keeping.'}</p><footer><small>By {i.author}</small><button className="idea-vote" aria-label={`Add a vote for ${i.title}`} onClick={() => store.voteIdea(i.id)}><ThumbsUp size={13}/>{i.votes}</button><button className="icon-button" onClick={() => store.deleteIdea(i.id)} aria-label={`Delete idea ${i.title}`}><Trash2 size={13}/></button></footer></article>)}</div> : <Empty icon={<Lightbulb/>} title="Save a little possibility." text="A tucked-away café, a sunrise hike, a place someone mentioned. Give your ideas a home."/>}<p className="muted micro">Ideas and votes are shared on this device. Each tap adds one vote.</p></>}
     </section>}
-    {editing && <TripForm trip={trip} onClose={() => setEditing(false)}/>}
-    {modal && modal !== 'delete' && <Modal title={editPlanId && modal === "itinerary" ? "Edit your plan" : addLabels[modal]} subtitle="One more detail to look forward to." onClose={() => setModal(null)}><form className="form-stack" onSubmit={save}>{modal === 'packing' ? <label>Items<div style={{display:'flex',flexDirection:'column',gap:'8px'}}>{form.titles.map((t, i) => <div key={i} style={{ display: 'flex', gap: '8px' }}><input autoFocus={i === form.titles.length - 1} required maxLength={160} value={t} placeholder="e.g. Passport" onChange={e => { const newTitles = [...form.titles]; newTitles[i] = e.target.value; setForm({ ...form, titles: newTitles }); }}/><button type="button" className="icon-button" style={{ background: 'var(--canvas)', border: '1px solid var(--line)', flexShrink: 0, width: '38px', height: '38px' }} onClick={() => { if (i === form.titles.length - 1) { setForm({ ...form, titles: [...form.titles, ''] }); } else { const newTitles = form.titles.filter((_, index) => index !== i); setForm({ ...form, titles: newTitles }); } }}>{i === form.titles.length - 1 ? <Plus size={16}/> : <Trash2 size={16}/>}</button></div>)}</div></label> : <label>Title<input autoFocus required maxLength={160} value={form.title} placeholder={modal === 'itinerary' ? 'e.g. Coffee & a neighborhood wander' : modal === 'expenses' ? 'e.g. Train tickets' : 'e.g. A sunset picnic'} onChange={e => setForm({ ...form, title: e.target.value })}/></label>}
+    {editing && <TripForm trip={trip} canEditTravelers={isTripOwner || !accountId} onClose={() => setEditing(false)}/>}
+    {modal === 'requests' && <Modal title="Join requests" subtitle="Approving a request adds one traveler to this trip." onClose={() => setModal(null)}>
+      {requests === null ? <p role="status">Loading requests…</p> : requests.length === 0 ? <p>No pending requests.</p> :
+        <ul className="expense-list">{requests.map(({ requesterId, requester }) => <li key={requesterId} className="expense-row">
+          <div className="plan-info"><h3>{requester.name || requester.email || 'Traveler'}</h3>{requester.name && requester.email && <p>{requester.email}</p>}</div>
+          <button className="button secondary" disabled={reviewing} onClick={() => decideJoinRequest(requesterId, false)}>Decline</button>
+          <button className="button primary" disabled={reviewing} onClick={() => decideJoinRequest(requesterId, true)}>Approve</button>
+        </li>)}</ul>}
+    </Modal>}
+    {modal && modal !== 'delete' && modal !== 'requests' && <Modal title={editPlanId && modal === "itinerary" ? "Edit your plan" : addLabels[modal]} subtitle="One more detail to look forward to." onClose={() => setModal(null)}><form className="form-stack" onSubmit={save}>{modal === 'packing' ? <label>Items<div style={{display:'flex',flexDirection:'column',gap:'8px'}}>{form.titles.map((t, i) => <div key={i} style={{ display: 'flex', gap: '8px' }}><input autoFocus={i === form.titles.length - 1} required maxLength={160} value={t} placeholder="e.g. Passport" onChange={e => { const newTitles = [...form.titles]; newTitles[i] = e.target.value; setForm({ ...form, titles: newTitles }); }}/><button type="button" className="icon-button" style={{ background: 'var(--canvas)', border: '1px solid var(--line)', flexShrink: 0, width: '38px', height: '38px' }} onClick={() => { if (i === form.titles.length - 1) { setForm({ ...form, titles: [...form.titles, ''] }); } else { const newTitles = form.titles.filter((_, index) => index !== i); setForm({ ...form, titles: newTitles }); } }}>{i === form.titles.length - 1 ? <Plus size={16}/> : <Trash2 size={16}/>}</button></div>)}</div></label> : <label>Title<input autoFocus required maxLength={160} value={form.title} placeholder={modal === 'itinerary' ? 'e.g. Coffee & a neighborhood wander' : modal === 'expenses' ? 'e.g. Train tickets' : 'e.g. A sunset picnic'} onChange={e => setForm({ ...form, title: e.target.value })}/></label>}
     {modal === 'itinerary' && <><div className="form-grid"><label>Date<input type="date" required min={trip.startDate} max={trip.endDate} value={form.date} onInput={e => setForm({ ...form, date: e.currentTarget.value })}/></label><label>Time<input type="time" required value={form.time} onInput={e => setForm({ ...form, time: e.currentTarget.value })}/></label></div><div className="form-grid"><label>Category<select value={form.category} onChange={e => setForm({ ...form, category: e.target.value })}><option value="activity">Explore & experience</option><option value="food">Food & drink</option><option value="hotel">Stay & rest</option><option value="transport">Getting around</option></select></label><label>Estimated cost ({currency})<input maxLength={50} placeholder={`e.g. 500 ${currency} or Free`} value={form.estimatedCost} onChange={e => setForm({ ...form, estimatedCost: e.target.value })}/></label></div><label>Location<input maxLength={150} value={form.location} onChange={e => setForm({ ...form, location: e.target.value })}/></label></>}
     {modal === 'expenses' && <div className="form-grid"><label>Amount ({currency}) <select style={{display:'inline', width:'auto', padding:'2px 4px', fontSize:'9px', marginLeft:'6px', background: 'var(--canvas)', border: '1px solid var(--line)', borderRadius: '4px', color: 'var(--muted)'}} value={expensePer} onChange={e=>setExpensePer(e.target.value as 'group'|'person')}><option value="group">Total</option><option value="person">Per traveler</option></select><input type="number" required min="0.01" step="0.01" value={form.amount} onChange={e => setForm({ ...form, amount: e.target.value })}/></label><label>Date<input type="date" required value={form.date} onInput={e => setForm({ ...form, date: e.currentTarget.value })}/></label></div>}
     {modal === 'ideas' && <label>Notes<textarea rows={4} maxLength={1500} placeholder="What makes it worth a visit?" value={form.description} onChange={e => setForm({ ...form, description: e.target.value })}/></label>}
